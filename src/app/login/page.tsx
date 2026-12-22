@@ -1,12 +1,21 @@
+import type { Metadata } from "next";
 import LoginForm from "@/components/LoginForm";
 import AuthShell from "@/components/AuthShell";
-export default function Page() {
+import { safeNext } from "@/lib/paths";
+export const metadata: Metadata = { title: "Sign in" };
+
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const { next } = await searchParams;
   return (
     <AuthShell
       title="Welcome back."
       subtitle="Your next good money move starts here."
     >
-      <LoginForm />
+      <LoginForm next={safeNext(next)} />
     </AuthShell>
   );
 }

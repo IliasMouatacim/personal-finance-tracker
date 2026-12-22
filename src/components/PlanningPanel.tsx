@@ -1,81 +1,43 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Target, Flag, Trash2, Plus, ArrowUpRight } from "lucide-react";
-import {
-  apiGetBudgets,
-  apiGetGoals,
-  apiSaveBudget,
-  apiCreateGoal,
-  apiContributeGoal,
-  apiRemovePlan,
-  Budget,
-  SavingsGoal,
-  Transaction,
-} from "@/lib/api";
-const money = (n: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(
-    n,
-  );
-const categories = [
-  "Food",
-  "Transport",
-  "Housing",
-  "Entertainment",
-  "Healthcare",
-  "Shopping",
-  "Other",
-];
-function currentMonth() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+import { EXPENSE_CATEGORIES } from "@shared/categories";
+import { monthOf, todayLocal } from "@shared/dates";
+import { formatMoney as money, parseAmount } from "@shared/money";
+import type { Goal } from "@shared/types";
+import { api } from "@/lib/api";
+import { useBudgets, useGoals, usePlanChange } from "@/lib/queries";
+
+/** Throws the message to show, which the form around it displays. */
+function cents(input: string): number {
+  const amount = parseAmount(input);
+  if (!amount) throw new Error("Enter a positive amount, like 250.00.");
+  return amount;
 }
-export default function PlanningPanel({
-  transactions,
-}: {
-  transactions: Transaction[];
-}) {
-  const [budgets, setBudgets] = useState<Budget[]>([]);
-  const [goals, setGoals] = useState<SavingsGoal[]>([]);
-  const [month, setMonth] = useState(currentMonth);
+export default function PlanningPanel() {
+  const [month, setMonth] = useState(() => monthOf(todayLocal()));
   const [category, setCategory] = useState("Food");
   const [limit, setLimit] = useState("");
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const budgetList = useBudgets(month);
+  const goalList = useGoals();
+  const change = usePlanChange();
+  const budgets = budgetList.data ?? [];
+  const goals = goalList.data ?? [];
+  const loading = goalList.isPending;
+  const failed = budgetList.isError || goalList.isError;
   const [confirm, setConfirm] = useState("");
   const [message, setMessage] = useState("");
-  useEffect(() => {
-    let active = true;
-    Promise.all([apiGetBudgets(), apiGetGoals()])
-      .then(([b, g]) => {
-        if (active) {
-          setBudgets(b);
-          setGoals(g);
-          setError("");
-        }
-      })
-      .catch(() => {
-        if (active)
-          setError(
-            "Your plans couldn’t be loaded. Try again before adding a new plan.",
-          );
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [retry]);
-  async function act(key: string, work: () => Promise<void>) {
+  async function act(key: string, work: () => Promise<unknown>, done: string) {
     setBusy(key);
     setError("");
     setMessage("");
     try {
-      await work();
+      await change.mutateAsync(work);
+      setMessage(done);
       return true;
     } catch (err) {
       setError(
@@ -88,37 +50,36 @@ export default function PlanningPanel({
   }
   async function saveBudget(e: React.FormEvent) {
     e.preventDefault();
-    await act("budget", async () => {
-      const b = await apiSaveBudget({ category, month, limit: Number(limit) });
-      setBudgets((prev) => [...prev.filter((x) => x._id !== b._id), b]);
-      setLimit("");
-      setMessage("Monthly budget saved.");
-    });
+    const saved = await act(
+      "budget",
+      async () => api.setBudget(month, category, cents(limit)),
+      "Monthly budget saved.",
+    );
+    if (saved) setLimit("");
   }
   async function createGoal(e: React.FormEvent) {
     e.preventDefault();
-    await act("goal", async () => {
-      const g = await apiCreateGoal({ name, target: Number(target) });
-      setGoals((prev) => [g, ...prev]);
+    const created = await act(
+      "goal",
+      async () => api.createGoal({ name, targetCents: cents(target) }),
+      "Your new goal is ready.",
+    );
+    if (created) {
       setName("");
       setTarget("");
-      setMessage("Your new goal is ready.");
-    });
+    }
   }
-  async function remove(type: "budgets" | "goals", id: string) {
-    await act(id, async () => {
-      await apiRemovePlan(type, id);
-      if (type === "budgets")
-        setBudgets((prev) => prev.filter((x) => x._id !== id));
-      else setGoals((prev) => prev.filter((x) => x._id !== id));
-      setConfirm("");
-      setMessage("Plan removed.");
-    });
+  async function remove(id: string, work: () => Promise<unknown>) {
+    if (await act(id, work, "Plan removed.")) setConfirm("");
   }
-  function removeButton(type: "budgets" | "goals", id: string, label: string) {
+  function removeButton(
+    id: string,
+    label: string,
+    work: () => Promise<unknown>,
+  ) {
     return confirm === id ? (
       <span className="plan-confirm">
-        <button disabled={!!busy} onClick={() => remove(type, id)}>
+        <button disabled={!!busy} onClick={() => remove(id, work)}>
           Confirm remove
         </button>
         <button onClick={() => setConfirm("")}>Cancel</button>
@@ -144,8 +105,19 @@ export default function PlanningPanel({
       </div>
       {error && (
         <div className="notice" role="alert">
-          {error}{" "}
-          <button className="underline" onClick={() => setRetry((n) => n + 1)}>
+          {error}
+        </div>
+      )}
+      {failed && (
+        <div className="notice" role="alert">
+          Your plans couldn’t be loaded.{" "}
+          <button
+            className="underline"
+            onClick={() => {
+              if (budgetList.isError) void budgetList.refetch();
+              if (goalList.isError) void goalList.refetch();
+            }}
+          >
             Retry plans
           </button>
         </div>
@@ -180,52 +152,49 @@ export default function PlanningPanel({
               />
             </label>
             <div className="budget-list">
-              {budgets
-                .filter((b) => b.month === month)
-                .map((b) => {
-                  const used = transactions
-                    .filter(
-                      (t) =>
-                        t.type === "expense" &&
-                        t.category === b.category &&
-                        t.date.slice(0, 7) === month,
-                    )
-                    .reduce((sum, t) => sum + t.amount, 0);
-                  const percent = Math.min(100, (used / b.limit) * 100);
-                  return (
-                    <div className="budget-item" key={b._id}>
-                      <div className="plan-row">
-                        <strong>{b.category}</strong>
-                        {removeButton("budgets", b._id, `${b.category} budget`)}
-                      </div>
-                      <div className="plan-row">
-                        <span>{money(used)} spent</span>
-                        <span>of {money(b.limit)}</span>
-                      </div>
-                      <progress
-                        className={used > b.limit ? "progress-over" : ""}
-                        max="100"
-                        value={percent}
-                        aria-label={`${b.category} budget used`}
-                      />
-                      <small className={used > b.limit ? "over-budget" : ""}>
-                        {used > b.limit
-                          ? `${money(used - b.limit)} over budget`
-                          : `${money(b.limit - used)} left to spend`}
-                      </small>
+              {budgets.map((b) => {
+                const used = b.spentCents;
+                const limitCents = b.limitCents;
+                const key = `${b.month}/${b.category}`;
+                const percent = Math.min(100, (used / limitCents) * 100);
+                return (
+                  <div className="budget-item" key={key}>
+                    <div className="plan-row">
+                      <strong>{b.category}</strong>
+                      {removeButton(key, `${b.category} budget`, () =>
+                        api.removeBudget(b.month, b.category),
+                      )}
                     </div>
-                  );
-                })}
-              {!budgets.some((b) => b.month === month) && (
-                <div className="plan-empty">
-                  <Target size={24} />
-                  <p>
-                    A little intention goes a long way.
-                    <br />
-                    Set your first budget for this month.
-                  </p>
-                </div>
-              )}
+                    <div className="plan-row">
+                      <span>{money(used)} spent</span>
+                      <span>of {money(limitCents)}</span>
+                    </div>
+                    <progress
+                      className={used > limitCents ? "progress-over" : ""}
+                      max="100"
+                      value={percent}
+                      aria-label={`${b.category} budget used`}
+                    />
+                    <small className={used > limitCents ? "over-budget" : ""}>
+                      {used > limitCents
+                        ? `${money(used - limitCents)} over budget`
+                        : `${money(limitCents - used)} left to spend`}
+                    </small>
+                  </div>
+                );
+              })}
+              {!budgets.length &&
+                !budgetList.isLoading &&
+                !budgetList.isError && (
+                  <div className="plan-empty">
+                    <Target size={24} />
+                    <p>
+                      A little intention goes a long way.
+                      <br />
+                      Set your first budget for this month.
+                    </p>
+                  </div>
+                )}
             </div>
             <form className="plan-form" onSubmit={saveBudget}>
               <label>
@@ -235,7 +204,7 @@ export default function PlanningPanel({
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                 >
-                  {categories.map((c) => (
+                  {EXPENSE_CATEGORIES.map((c) => (
                     <option key={c}>{c}</option>
                   ))}
                 </select>
@@ -246,7 +215,7 @@ export default function PlanningPanel({
                   aria-label="Budget limit"
                   type="number"
                   min="0.01"
-                  max="1000000000000"
+                  max="100000000"
                   step="0.01"
                   required
                   value={limit}
@@ -275,41 +244,41 @@ export default function PlanningPanel({
             </div>
             <div className="goals-list">
               {goals.map((g) => (
-                <div className="goal-item" key={g._id}>
+                <div className="goal-item" key={g.id}>
                   <div className="plan-row">
                     <strong>{g.name}</strong>
-                    {removeButton("goals", g._id, `${g.name} goal`)}
+                    {removeButton(g.id, `${g.name} goal`, () =>
+                      api.removeGoal(g.id),
+                    )}
                   </div>
                   <div className="goal-amount">
-                    <b>{money(g.saved)}</b>
-                    <span> / {money(g.target)}</span>
+                    <b>{money(g.savedCents)}</b>
+                    <span> / {money(g.targetCents)}</span>
                   </div>
                   <progress
                     max="100"
-                    value={Math.min(100, (g.saved / g.target) * 100)}
+                    value={Math.min(100, (g.savedCents / g.targetCents) * 100)}
                     aria-label={`${g.name} savings progress`}
                   />
                   <small>
-                    {g.saved >= g.target
+                    {g.savedCents >= g.targetCents
                       ? "Goal reached. Look at you go!"
-                      : `${money(g.target - g.saved)} to go`}
+                      : `${money(g.targetCents - g.savedCents)} to go`}
                   </small>
                   <Contribution
                     goal={g}
                     disabled={!!busy}
                     onSave={(amount) =>
-                      act(g._id, async () => {
-                        const updated = await apiContributeGoal(g._id, amount);
-                        setGoals((prev) =>
-                          prev.map((x) => (x._id === g._id ? updated : x)),
-                        );
-                        setMessage("Savings progress updated.");
-                      })
+                      act(
+                        g.id,
+                        async () => api.contribute(g.id, cents(amount)),
+                        "Savings progress updated.",
+                      )
                     }
                   />
                 </div>
               ))}
-              {!goals.length && (
+              {!goals.length && !goalList.isError && (
                 <div className="plan-empty">
                   <Flag size={24} />
                   <p>
@@ -338,7 +307,7 @@ export default function PlanningPanel({
                   aria-label="Goal target"
                   type="number"
                   min="0.01"
-                  max="1000000000000"
+                  max="100000000"
                   step="0.01"
                   required
                   value={target}
@@ -366,9 +335,9 @@ function Contribution({
   disabled,
   onSave,
 }: {
-  goal: SavingsGoal;
+  goal: Goal;
   disabled: boolean;
-  onSave: (amount: number) => Promise<boolean>;
+  onSave: (amount: string) => Promise<boolean>;
 }) {
   const [amount, setAmount] = useState("");
   return (
@@ -376,7 +345,7 @@ function Contribution({
       className="contribution-form"
       onSubmit={async (e) => {
         e.preventDefault();
-        if (await onSave(Number(amount))) setAmount("");
+        if (await onSave(amount)) setAmount("");
       }}
     >
       <input
@@ -384,7 +353,7 @@ function Contribution({
         type="number"
         required
         min="0.01"
-        max="1000000000000"
+        max="100000000"
         step="0.01"
         value={amount}
         onChange={(e) => setAmount(e.target.value)}

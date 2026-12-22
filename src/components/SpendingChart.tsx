@@ -9,7 +9,14 @@ import {
   BarElement,
 } from "chart.js";
 import { Doughnut, Bar } from "react-chartjs-2";
-import { Transaction } from "@/lib/api";
+import {
+  formatMonth,
+  monthOf,
+  monthsEndingAt,
+  todayLocal,
+} from "@shared/dates";
+import { formatMoney } from "@shared/money";
+import type { Summary } from "@shared/types";
 ChartJS.register(
   ArcElement,
   Tooltip,
@@ -27,33 +34,16 @@ const colors = [
   "#cbc6db",
   "#9993ac",
 ];
-export default function SpendingChart({
-  transactions,
-}: {
-  transactions: Transaction[];
-}) {
-  const totals: Record<string, number> = {};
-  for (const tx of transactions.filter((t) => t.type === "expense"))
-    totals[tx.category] = (totals[tx.category] || 0) + tx.amount;
-  const categories = Object.entries(totals).sort((a, b) => b[1] - a[1]);
-  const now = new Date();
-  const months = Array.from(
-    { length: 6 },
-    (_, i) => new Date(now.getFullYear(), now.getMonth() - 5 + i, 1),
+export default function SpendingChart({ summary }: { summary: Summary }) {
+  const categories = summary.spendingByCategory;
+  const trend = monthsEndingAt(monthOf(todayLocal()), 6).map(
+    (month) =>
+      summary.months.find((m) => m.month === month) ?? {
+        month,
+        incomeCents: 0,
+        expenseCents: 0,
+      },
   );
-  const monthly = (type: string) =>
-    months.map((month) =>
-      transactions
-        .filter((t) => {
-          const date = new Date(t.date);
-          return (
-            t.type === type &&
-            date.getUTCMonth() === month.getMonth() &&
-            date.getUTCFullYear() === month.getFullYear()
-          );
-        })
-        .reduce((sum, t) => sum + t.amount, 0),
-    );
   return (
     <div>
       <h3 className="text-xs muted mb-5">SPENDING BY CATEGORY · ALL TIME</h3>
@@ -64,10 +54,10 @@ export default function SpendingChart({
               aria-label="Expenses by category"
               role="img"
               data={{
-                labels: categories.map(([name]) => name),
+                labels: categories.map((c) => c.category),
                 datasets: [
                   {
-                    data: categories.map(([, amount]) => amount),
+                    data: categories.map((c) => c.amountCents / 100),
                     backgroundColor: colors,
                     borderWidth: 0,
                     hoverOffset: 5,
@@ -82,7 +72,7 @@ export default function SpendingChart({
                   tooltip: {
                     callbacks: {
                       label: (ctx) =>
-                        `${ctx.label}: $${Number(ctx.raw).toFixed(2)}`,
+                        `${ctx.label}: ${formatMoney(categories[ctx.dataIndex].amountCents)}`,
                     },
                   },
                 },
@@ -90,13 +80,13 @@ export default function SpendingChart({
             />
           </div>
           <div className="chart-summary">
-            {categories.map(([name, amount], i) => (
+            {categories.map(({ category: name, amountCents }, i) => (
               <span key={name}>
                 <i
                   className="chart-dot"
                   style={{ background: colors[i % colors.length] }}
                 />
-                {name} · ${amount.toFixed(2)}
+                {name} · {formatMoney(amountCents)}
               </span>
             ))}
           </div>
@@ -114,19 +104,17 @@ export default function SpendingChart({
           aria-label="Monthly income and expenses"
           role="img"
           data={{
-            labels: months.map((d) =>
-              d.toLocaleDateString("en-US", { month: "short" }),
-            ),
+            labels: trend.map((m) => formatMonth(m.month, "short")),
             datasets: [
               {
                 label: "Income",
-                data: monthly("income"),
+                data: trend.map((m) => m.incomeCents / 100),
                 backgroundColor: "#7769ec",
                 borderRadius: 4,
               },
               {
                 label: "Expenses",
-                data: monthly("expense"),
+                data: trend.map((m) => m.expenseCents / 100),
                 backgroundColor: "#b9cf8b",
                 borderRadius: 4,
               },
@@ -145,12 +133,35 @@ export default function SpendingChart({
               y: {
                 beginAtZero: true,
                 grid: { color: "#88997d15" },
-                ticks: { color: "#92909c", callback: (value) => `$${value}` },
+                ticks: {
+                  color: "#92909c",
+                  callback: (value) =>
+                    `$${Number(value).toLocaleString("en-US")}`,
+                },
               },
             },
           }}
         />
       </div>
+      <table className="sr-only">
+        <caption>Income and expenses, last six months</caption>
+        <thead>
+          <tr>
+            <th scope="col">Month</th>
+            <th scope="col">Income</th>
+            <th scope="col">Expenses</th>
+          </tr>
+        </thead>
+        <tbody>
+          {trend.map((m) => (
+            <tr key={m.month}>
+              <th scope="row">{formatMonth(m.month)}</th>
+              <td>{formatMoney(m.incomeCents)}</td>
+              <td>{formatMoney(m.expenseCents)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

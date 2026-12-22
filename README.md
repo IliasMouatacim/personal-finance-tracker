@@ -1,25 +1,27 @@
 # Ledger
 
-A personal finance tracker with a Next.js frontend and built-in backend. Accounts, authenticated transactions, and CSV exports run inside the same Vercel deployment; a separate backend host is optional.
+A personal finance tracker built with Next.js, Express and MongoDB. The web app and its API are one Vercel deployment.
 
 ## Deploy on Vercel
 
-1. Create a MongoDB Atlas database (a free cluster is sufficient for development), create a database user, and configure Atlas network access for your Vercel deployment. You can provision Atlas through Vercel's Marketplace/Storage integration or directly through Atlas.
-2. In the Vercel project's environment variables, securely add these for **Preview and Production**:
-   - `MONGODB_URI`: the MongoDB driver connection string supplied by Atlas, with your database user's credentials. Never put it in Git or chat.
-   - `JWT_SECRET`: a long random signing secret, generated locally with `openssl rand -hex 32`. Keep this value private and stable across deployments so sessions remain valid.
-3. Remove `API_SERVER_URL` and `NEXT_PUBLIC_API_URL` if they point to an old or nonexistent backend. The default uses the built-in backend at `/api`.
-4. Redeploy the `work` branch on Vercel. Test `/api/health`, which returns `{"status":"ok"}` only when MongoDB is reachable. Then register and try adding, listing, exporting, and deleting a transaction.
+1. Connect a MongoDB Atlas database, through Vercel's Marketplace/Storage integration or directly. Atlas must allow connections from Vercel.
+2. Set `MONGODB_URI` for **Preview and Production**. It is the only required setting; `.env.example` lists the optional ones. Never put it in Git or chat.
+3. Deploy, then open `/api/health`. It answers `{"status":"ok"}` only when MongoDB is reachable. If it doesn't, the reason is in the function's logs.
 
-No database or signing secrets are included in this repository. Registration cannot work in production until these settings are present. Missing settings and unreachable services return useful JSON errors instead of exposing raw provider pages or connection strings.
+Production uses the database `finance-tracker`. **Previews use `finance-tracker-preview`**, so they never read or change real data.
 
-The database name is `finance-tracker`. Connections and index initialization are reused within a warm server instance. The API sets up a unique email index and an index for each user's transaction history.
+### Upgrading from the version with JSON Web Tokens
+
+- Back up the database first. The first request to each new deployment adds cents fields (`amountCents`, `limitCents`, `targetCents`, `savedCents`) next to the existing dollar fields. It deletes nothing.
+- Everyone signs in again, with the same password. The 10-character minimum applies only to new passwords.
+- `JWT_SECRET`, `API_SERVER_URL`, `NEXT_PUBLIC_API_URL` and `CORS_ORIGIN` are no longer used. The optional separate backend is gone; if one is still running, stop it.
+- Rolling back is safe. Every amount is still written in dollars too, and changes the older version makes are picked up by the next new deployment. Redeploy to move forward again; promoting a past deployment does not repeat the upgrade.
 
 ## Planning your money
 
 The dashboard now includes:
 
-- A month selector for summary totals and transaction history. Charts retain their explicitly labelled all-time and six-month views.
+- A month selector for summary totals and transaction history, which is searched and paged on the server. Charts retain their explicitly labelled all-time and six-month views.
 - Transaction editing from the pencil icon, with changes reflected in totals, charts, and budget spending.
 - Category budgets saved per account and calendar month. Saving the same category/month updates the limit; progress shows remaining funds or overspending.
 - Savings goals with recorded contributions and progress. These are planning records: contributions do not move money or create transactions. Removing a goal removes its progress record.
@@ -28,46 +30,42 @@ Budgets and goals are stored in MongoDB with account ownership checks, alongside
 
 ## Develop locally
 
-Use Node.js 22.13+ (24 recommended) and npm:
+Use the Node.js version in `.nvmrc` (22.12 or newer):
 
 ```bash
 npm ci
 npm run dev
 ```
 
-The frontend and API run together on port 3000. Without `MONGODB_URI`, development uses a temporary MongoDB instance; the first run downloads a checksum-verified binary from `fastdl.mongodb.org`. Its data is lost when stopped. For persistent local data, place `MONGODB_URI` and `JWT_SECRET` in an ignored `.env.local` file or export them into the process. Never use a temporary database for deployment.
+Without `MONGODB_URI`, this downloads MongoDB on the first run and starts a temporary one with a demo account, `demo@example.com` / `demo-password`. **Its data is lost when stopped.** To keep data, copy `.env.example` to `.env.local` and set `MONGODB_URI`.
 
 ## Verify
 
 ```bash
+npm run format:check
 npm run lint
-npm run build
-npm run test:api
-npm run test:proxy
+npm run typecheck
+npm test
+npm run test:e2e
 ```
 
-API tests exercise real password hashing, JWT verification, validation, account isolation, transaction operations, and CSV escaping against an isolated database fixture. They do not test a live MongoDB connection. Proxy tests run the production Next.js API with controlled upstream responses and verify missing configuration, JSON errors, forwarding, and CSV downloads. Run proxy tests after building.
+`npm test` runs the API against a real MongoDB. `npm run test:e2e` drives a production build in a real browser, at desktop and phone sizes, including WCAG AA checks; run `npx playwright install chromium` once first. CI runs all of this on every pull request.
 
-With the frontend running, browser checks cover registration (including non-JSON provider errors), session restoration, search/filter, transaction interactions, export, themes, error recovery, and responsive layouts:
+## How it is put together
 
-```bash
-npx playwright install chromium
-npm run test:browser
-```
+| Path | What it holds |
+| --- | --- |
+| `src/` | Pages and components. `src/pages/api/[...path].ts` hands every `/api` request to the server code. |
+| `server/src/` | The Express API: routes, services and database access. |
+| `shared/` | What both sides must agree on: input rules, response types, money and dates. |
 
-Use `CHROMIUM_PATH=/usr/bin/chromium` for an existing Chromium installation. `BASE_URL` can select another running frontend (default: port 3000). Browser tests use controlled API responses; a live database smoke check is still required after configuring deployment secrets.
+- **Money is whole cents** in every calculation, so totals are exact.
+- **Sessions** are random tokens in a cookie that scripts can't read. The database stores only their hash, so signing out or changing the password ends them at once.
+- **Password guessing** is limited per account and per address. The counts are in MongoDB, so they hold across server instances.
+- **Writes** need an `X-Requested-With` header, which other sites can't send.
 
-## Optional separate backend
+## Known limits
 
-The Express entry point uses exactly the same backend logic as the built-in Next.js API:
-
-```bash
-npm run dev:server
-# Or:
-npm run build:server
-npm run start:server
-```
-
-Express defaults to port 3001. For a separate hosted API, `render.yaml` provides a Render service blueprint. Set its `MONGODB_URI`, `JWT_SECRET`, and `CORS_ORIGIN`. Set `API_SERVER_URL` on the frontend to the backend origin (without `/api`) to use the server-side proxy instead of the built-in backend. `NEXT_PUBLIC_API_URL` remains supported for direct browser requests and requires a matching backend CORS origin.
-
-Production hardening such as cookie-based sessions, rate limiting, and password recovery is separate work. Authentication tokens currently use browser localStorage.
+- There is no password reset or email verification, because the app sends no email.
+- Someone who keeps guessing at an account can keep its owner from signing in while they go on. Sessions that are already open keep working.
+- Amounts are in US dollars.

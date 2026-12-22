@@ -1,57 +1,42 @@
 "use client";
 
 import { useState } from "react";
-import {
-  apiAddTransaction,
-  apiUpdateTransaction,
-  Transaction,
-} from "@/lib/api";
-
-function today() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-
-const EXPENSE_CATEGORIES = [
-  "Food",
-  "Transport",
-  "Housing",
-  "Entertainment",
-  "Healthcare",
-  "Shopping",
-  "Other",
-];
-const INCOME_CATEGORIES = [
-  "Salary",
-  "Freelance",
-  "Investment",
-  "Gift",
-  "Other",
-];
+import { categoriesFor, type TransactionType } from "@shared/categories";
+import { todayLocal } from "@shared/dates";
+import { centsToDecimal, parseAmount } from "@shared/money";
+import type { Transaction } from "@shared/types";
+import { useSaveTransaction } from "@/lib/queries";
 
 interface Props {
-  onAdded: (tx: Transaction) => void;
   transaction?: Transaction;
+  onSaved?: () => void;
 }
 
-export default function TransactionForm({ onAdded, transaction }: Props) {
+export default function TransactionForm({ transaction, onSaved }: Props) {
   const [description, setDescription] = useState(
     transaction?.description || "",
   );
-  const [amount, setAmount] = useState(transaction?.amount.toString() || "");
-  const [type, setType] = useState<"expense" | "income">(
+  const [amount, setAmount] = useState(
+    transaction ? centsToDecimal(transaction.amountCents) : "",
+  );
+  const [type, setType] = useState<TransactionType>(
     transaction?.type || "expense",
   );
-  const [category, setCategory] = useState(transaction?.category || "Other");
-  const [date, setDate] = useState(transaction?.date.slice(0, 10) || today());
+  const [category, setCategory] = useState(() =>
+    transaction &&
+    categoriesFor(transaction.type).includes(transaction.category)
+      ? transaction.category
+      : "Other",
+  );
+  const [date, setDate] = useState(transaction?.date || todayLocal());
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const save = useSaveTransaction();
+  const loading = save.isPending;
 
   const prefix = transaction ? "edit-" : "";
-  const categories =
-    type === "expense" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const categories = categoriesFor(type);
 
-  const handleTypeChange = (newType: "expense" | "income") => {
+  const handleTypeChange = (newType: TransactionType) => {
     setType(newType);
     setCategory("Other");
   };
@@ -59,38 +44,26 @@ export default function TransactionForm({ onAdded, transaction }: Props) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (
-      !description.trim() ||
-      !Number.isFinite(Number(amount)) ||
-      Number(amount) <= 0
-    ) {
+    const amountCents = parseAmount(amount);
+    if (!description.trim() || !amountCents) {
       setError("Enter a description and a positive amount.");
       return;
     }
-    setLoading(true);
     try {
-      const data = {
-        description: description.trim(),
-        amount: parseFloat(amount),
-        type,
-        category,
-        date,
-      };
-      const tx = transaction
-        ? await apiUpdateTransaction(transaction._id, data)
-        : await apiAddTransaction(data);
-      onAdded(tx);
+      await save.mutateAsync({
+        id: transaction?.id,
+        input: { description, amountCents, type, category, date },
+      });
+      onSaved?.();
       if (transaction) return;
       setDescription("");
       setAmount("");
       setCategory("Other");
-      setDate(today());
+      setDate(todayLocal());
     } catch (err: unknown) {
       setError(
-        err instanceof Error ? err.message : "Failed to add transaction.",
+        err instanceof Error ? err.message : "Failed to save transaction.",
       );
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -135,6 +108,7 @@ export default function TransactionForm({ onAdded, transaction }: Props) {
             id={`${prefix}amount`}
             required
             min="0.01"
+            max="100000000"
             step="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
@@ -171,7 +145,7 @@ export default function TransactionForm({ onAdded, transaction }: Props) {
             id={`${prefix}type`}
             value={type}
             onChange={(e) =>
-              handleTypeChange(e.target.value as "expense" | "income")
+              handleTypeChange(e.target.value as TransactionType)
             }
             className="block w-full rounded-xl border border-gray-200 dark:border-slate-700 bg-white/50 dark:bg-slate-800/50 px-4 py-2.5 text-gray-900 dark:text-gray-100 shadow-sm focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all duration-200 sm:text-sm"
           >
@@ -227,7 +201,7 @@ export default function TransactionForm({ onAdded, transaction }: Props) {
                 d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
               ></path>
             </svg>
-            Adding...
+            {transaction ? "Saving…" : "Adding…"}
           </span>
         ) : transaction ? (
           "Save changes"

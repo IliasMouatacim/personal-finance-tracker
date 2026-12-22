@@ -1,165 +1,124 @@
+import type {
+  GoalInput,
+  TransactionFilter,
+  TransactionInput,
+} from "@shared/schemas";
+import type {
+  ApiErrorBody,
+  Budget,
+  ErrorCode,
+  Goal,
+  Summary,
+  Transaction,
+  TransactionPage,
+  User,
+} from "@shared/types";
+
 export class ApiError extends Error {
   constructor(
+    readonly status: number,
+    readonly code: ErrorCode | "network",
     message: string,
-    public status: number,
+    readonly fields: Record<string, string> = {},
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || "")
-  .trim()
-  .replace(/\/$/, "");
-
-async function readJSON<T>(res: Response): Promise<T> {
-  let data: unknown;
+async function send(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Response> {
+  let res: Response;
   try {
-    data = await res.json();
+    res = await fetch(`/api/v1${path}`, {
+      method,
+      headers: {
+        "X-Requested-With": "ledger",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
   } catch {
     throw new ApiError(
-      "The finance service is unavailable or incorrectly configured. Please try again shortly.",
-      res.status || 502,
+      0,
+      "network",
+      "Can’t reach the server. Check your connection and try again.",
     );
   }
-  if (!res.ok) {
-    const message =
-      typeof data === "object" &&
-      data !== null &&
-      "error" in data &&
-      typeof data.error === "string"
-        ? data.error
-        : "Your request could not be completed. Please try again.";
-    throw new ApiError(message, res.status);
+  if (res.ok) return res;
+
+  // A gateway in between may answer with HTML.
+  const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
+  if (payload?.error) {
+    const { code, message, fields } = payload.error;
+    throw new ApiError(res.status, code, message, fields);
   }
-  return data as T;
-}
-
-export interface Transaction {
-  _id: string;
-  description: string;
-  amount: number;
-  type: "income" | "expense";
-  category: string;
-  date: string;
-}
-
-function getToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("token");
-}
-
-function authHeaders(): HeadersInit {
-  const token = getToken();
-  return {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
-
-export async function apiRegister(
-  email: string,
-  password: string,
-): Promise<{ token: string; email: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  return readJSON<{ token: string; email: string }>(res);
-}
-
-export async function apiLogin(
-  email: string,
-  password: string,
-): Promise<{ token: string; email: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  return readJSON<{ token: string; email: string }>(res);
-}
-
-export async function apiGetTransactions(): Promise<Transaction[]> {
-  const res = await fetch(`${API_BASE}/api/transactions`, {
-    headers: authHeaders(),
-  });
-  return readJSON<Transaction[]>(res);
-}
-
-export async function apiAddTransaction(tx: {
-  description: string;
-  amount: number;
-  type: string;
-  category: string;
-  date: string;
-}): Promise<Transaction> {
-  const res = await fetch(`${API_BASE}/api/transactions`, {
-    method: "POST",
-    headers: authHeaders(),
-    body: JSON.stringify(tx),
-  });
-  return readJSON<Transaction>(res);
-}
-
-export async function apiDeleteTransaction(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/transactions/${id}`, {
-    method: "DELETE",
-    headers: authHeaders(),
-  });
-  await readJSON<{ message: string }>(res);
-}
-
-export async function apiExportCSV(): Promise<Blob> {
-  const res = await fetch(`${API_BASE}/api/transactions/export`, {
-    headers: authHeaders(),
-  });
-  if (!res.ok) await readJSON<never>(res);
-  if (!res.headers.get("content-type")?.includes("text/csv"))
-    throw new ApiError(
-      "The finance service returned an invalid export. Please try again.",
-      502,
-    );
-  return res.blob();
-}
-
-export interface Budget {
-  _id: string;
-  category: string;
-  month: string;
-  limit: number;
-}
-export interface SavingsGoal {
-  _id: string;
-  name: string;
-  target: number;
-  saved: number;
-}
-async function planningRequest<T>(
-  path: string,
-  method = "GET",
-  data?: unknown,
-): Promise<T> {
-  return readJSON<T>(
-    await fetch(`${API_BASE}/api/${path}`, {
-      method,
-      headers: authHeaders(),
-      ...(data === undefined ? {} : { body: JSON.stringify(data) }),
-    }),
+  throw new ApiError(
+    res.status,
+    "internal",
+    "The server isn’t responding. Try again in a minute.",
   );
 }
-export const apiGetBudgets = () => planningRequest<Budget[]>("budgets");
-export const apiGetGoals = () => planningRequest<SavingsGoal[]>("goals");
-export const apiSaveBudget = (budget: Omit<Budget, "_id">) =>
-  planningRequest<Budget>("budgets", "POST", budget);
-export const apiCreateGoal = (goal: { name: string; target: number }) =>
-  planningRequest<SavingsGoal>("goals", "POST", goal);
-export const apiContributeGoal = (id: string, contribution: number) =>
-  planningRequest<SavingsGoal>(`goals/${id}`, "PATCH", { contribution });
-export const apiRemovePlan = (type: "budgets" | "goals", id: string) =>
-  planningRequest<{ message: string }>(`${type}/${id}`, "DELETE");
-export const apiUpdateTransaction = (
-  id: string,
-  data: Omit<Transaction, "_id">,
-) => planningRequest<Transaction>(`transactions/${id}`, "PATCH", data);
+
+async function json<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  return (await send(method, path, body)).json() as Promise<T>;
+}
+
+function query(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== "") search.set(key, String(value));
+  }
+  return search.size > 0 ? `?${search}` : "";
+}
+
+export interface Credentials {
+  email: string;
+  password: string;
+}
+
+export const api = {
+  register: (body: Credentials) => json<User>("POST", "/auth/register", body),
+  login: (body: Credentials) => json<User>("POST", "/auth/login", body),
+  logout: () => send("POST", "/auth/logout"),
+  me: () => json<User>("GET", "/auth/me"),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    send("POST", "/auth/password", body),
+  deleteAccount: (body: { password: string }) =>
+    send("DELETE", "/auth/account", body),
+
+  transactions: (
+    params: TransactionFilter & { page?: number; pageSize?: number },
+  ) => json<TransactionPage>("GET", `/transactions${query(params)}`),
+  createTransaction: (body: TransactionInput) =>
+    json<Transaction>("POST", "/transactions", body),
+  updateTransaction: (id: string, body: TransactionInput) =>
+    json<Transaction>("PUT", `/transactions/${id}`, body),
+  deleteTransaction: (id: string) => send("DELETE", `/transactions/${id}`),
+  exportTransactions: async () =>
+    (await send("GET", "/transactions/export")).blob(),
+
+  summary: () => json<Summary>("GET", "/summary"),
+
+  budgets: (month: string) =>
+    json<Budget[]>("GET", `/budgets${query({ month })}`),
+  setBudget: (month: string, category: string, limitCents: number) =>
+    send("PUT", `/budgets/${month}/${encodeURIComponent(category)}`, {
+      limitCents,
+    }),
+  removeBudget: (month: string, category: string) =>
+    send("DELETE", `/budgets/${month}/${encodeURIComponent(category)}`),
+
+  goals: () => json<Goal[]>("GET", "/goals"),
+  createGoal: (body: GoalInput) => json<Goal>("POST", "/goals", body),
+  contribute: (id: string, amountCents: number) =>
+    json<Goal>("POST", `/goals/${id}/contributions`, { amountCents }),
+  removeGoal: (id: string) => send("DELETE", `/goals/${id}`),
+};

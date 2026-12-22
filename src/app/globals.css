@@ -9,11 +9,12 @@
   --page: #f7f6f2;
   --surface: #fff;
   --ink: #252529;
-  --muted: #77777e;
+  --muted: #65656c;
   --line: #e4e3df;
   --accent: #4b43ec;
   --soft: #eeedf9;
   --lime: #deff7a;
+  --warn: #a3522f;
   --glass-bg: var(--surface);
   --glass-border: var(--line);
   --color-glass-bg: var(--surface);
@@ -27,6 +28,7 @@
   --line: #36353e;
   --accent: #a6a0ff;
   --soft: #302d47;
+  --warn: #e79a7c;
 }
 * {
   box-sizing: border-box;
@@ -701,7 +703,7 @@ h2 {
 .bento p {
   font-size: 11px;
   line-height: 1.9;
-  opacity: 0.7;
+  opacity: 0.8;
   margin-top: 16px;
 }
 .bento-blue {
@@ -839,7 +841,7 @@ h2 {
 .export-sheet > span {
   display: block;
   font-size: 6px;
-  color: #777;
+  color: #6b6b6b;
   padding-bottom: 12px;
 }
 .export-sheet > div {
@@ -1019,7 +1021,7 @@ h2 {
   padding: 50px 0 30px;
 }
 .auth-story-main > .edition-label {
-  color: #d3cfff;
+  color: #e0ddff;
 }
 .auth-story h1 {
   font-size: clamp(42px, 4.8vw, 72px);
@@ -1229,7 +1231,7 @@ form button[type="submit"] {
   padding: 32px 38px;
   width: 100%;
   max-width: 1560px;
-  margin: auto;
+  margin: 0 auto;
   min-width: 0;
 }
 .app-header {

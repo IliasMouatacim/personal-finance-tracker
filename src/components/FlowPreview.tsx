@@ -60,6 +60,7 @@ export default function FlowPreview() {
         </div>
         <div
           className="flow-bars"
+          role="img"
           aria-label={`Illustrative ${period} cash flow chart`}
         >
           {bars.map((height, i) => (

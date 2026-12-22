@@ -2,26 +2,24 @@
 import { useState, useEffect, useRef } from "react";
 import { ArrowUpRight, ArrowDownLeft, Trash2, Pencil, X } from "lucide-react";
 import TransactionForm from "@/components/TransactionForm";
-import { apiDeleteTransaction, Transaction } from "@/lib/api";
+import { formatDay } from "@shared/dates";
+import { formatMoney } from "@shared/money";
+import type { Transaction } from "@shared/types";
+import { useDeleteTransaction } from "@/lib/queries";
 export default function TransactionList({
   transactions,
-  onDeleted,
-  onUpdated,
 }: {
   transactions: Transaction[];
-  onDeleted: (id: string) => void;
-  onUpdated: (tx: Transaction) => void;
 }) {
   const [editing, setEditing] = useState<Transaction | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const removal = useDeleteTransaction();
+  const deleting = removal.isPending;
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState<string | null>(null);
   async function remove(id: string) {
-    setDeleting(id);
     setError("");
     try {
-      await apiDeleteTransaction(id);
-      onDeleted(id);
+      await removal.mutateAsync(id);
       setConfirming(null);
     } catch (err) {
       setError(
@@ -29,8 +27,6 @@ export default function TransactionList({
           ? err.message
           : "Couldn’t delete this transaction.",
       );
-    } finally {
-      setDeleting(null);
     }
   }
   return (
@@ -39,10 +35,7 @@ export default function TransactionList({
         <Editor
           transaction={editing}
           onClose={() => setEditing(null)}
-          onSaved={(tx) => {
-            onUpdated(tx);
-            setEditing(null);
-          }}
+          onSaved={() => setEditing(null)}
         />
       )}
       {error && (
@@ -61,7 +54,7 @@ export default function TransactionList({
       ) : (
         <ul>
           {transactions.map((tx) => (
-            <li className="transaction-row" key={tx._id}>
+            <li className="transaction-row" key={tx.id}>
               <span
                 className={`round-icon ${tx.type === "expense" ? "peach" : ""}`}
               >
@@ -74,23 +67,14 @@ export default function TransactionList({
               <div className="transaction-detail">
                 <strong>{tx.description}</strong>
                 <p>
-                  {tx.category} ·{" "}
-                  {new Date(tx.date).toLocaleDateString("en-US", {
-                    month: "short",
-                    day: "numeric",
-                    year: "numeric",
-                    timeZone: "UTC",
-                  })}
+                  {tx.category} · {formatDay(tx.date)}
                 </p>
               </div>
               <span
                 className={`transaction-amount ${tx.type === "income" ? "income" : ""}`}
               >
                 {tx.type === "income" ? "+" : "−"}
-                {new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "USD",
-                }).format(tx.amount)}
+                {formatMoney(tx.amountCents)}
               </span>
               <button
                 className="delete-button"
@@ -99,17 +83,17 @@ export default function TransactionList({
               >
                 <Pencil size={14} />
               </button>
-              {confirming === tx._id ? (
+              {confirming === tx.id ? (
                 <div className="flex flex-wrap gap-2 text-xs">
                   <button
-                    disabled={!!deleting}
-                    onClick={() => remove(tx._id)}
-                    className="text-red-600"
+                    disabled={deleting}
+                    onClick={() => remove(tx.id)}
+                    className="confirm-danger"
                   >
-                    {deleting === tx._id ? "Deleting…" : "Confirm delete"}
+                    {deleting ? "Deleting…" : "Confirm delete"}
                   </button>
                   <button
-                    disabled={!!deleting}
+                    disabled={deleting}
                     onClick={() => setConfirming(null)}
                   >
                     Cancel
@@ -118,7 +102,7 @@ export default function TransactionList({
               ) : (
                 <button
                   className="delete-button"
-                  onClick={() => setConfirming(tx._id)}
+                  onClick={() => setConfirming(tx.id)}
                   aria-label={`Delete ${tx.description}`}
                 >
                   <Trash2 size={15} />
@@ -146,7 +130,7 @@ function Editor({
 }: {
   transaction: Transaction;
   onClose: () => void;
-  onSaved: (tx: Transaction) => void;
+  onSaved: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -174,7 +158,7 @@ function Editor({
           <X size={19} />
         </button>
       </div>
-      <TransactionForm transaction={transaction} onAdded={onSaved} />
+      <TransactionForm transaction={transaction} onSaved={onSaved} />
     </dialog>
   );
 }
