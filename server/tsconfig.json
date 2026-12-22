@@ -1,13 +1,21 @@
 {
   "compilerOptions": {
-    "module": "commonjs",
-    "target": "es6",
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "types": ["node"],
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
     "esModuleInterop": true,
-    "outDir": "dist",
-    "strict": true
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "rootDir": "..",
+    "outDir": "dist"
   },
-  "include": [
-    "index.ts",
-    "src/**/*.ts"
-  ]
+  "include": ["index.ts", "src/**/*.ts", "../shared/**/*.ts"],
+  "exclude": ["../shared/**/*.test.ts"]
 }

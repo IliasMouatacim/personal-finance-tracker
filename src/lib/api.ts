@@ -1,84 +1,95 @@
-const API_BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001').trim();
+import type { ExpenseCategory } from '@shared/categories';
+import type { TransactionFilter, TransactionInput } from '@shared/schemas';
+import type {
+  ApiErrorBody,
+  Budget,
+  ErrorCode,
+  Summary,
+  Transaction,
+  TransactionPage,
+  User,
+} from '@shared/types';
 
-export interface Transaction {
-  _id: string;
-  description: string;
-  amount: number;
-  type: 'income' | 'expense';
-  category: string;
-  date: string;
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: ErrorCode | 'network',
+    message: string,
+    readonly fields: Record<string, string> = {},
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
 }
 
-function getToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('token');
+async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method,
+      headers: {
+        'X-Requested-With': 'finance-tracker',
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'network',
+      'Can’t reach the server. Check your connection and try again.',
+    );
+  }
+  if (res.ok) return res;
+
+  // A gateway in between may answer with HTML.
+  const payload = (await res.json().catch(() => null)) as ApiErrorBody | null;
+  if (payload?.error) {
+    const { code, message, fields } = payload.error;
+    throw new ApiError(res.status, code, message, fields);
+  }
+  throw new ApiError(res.status, 'internal', 'The server isn’t responding. Try again in a minute.');
 }
 
-function authHeaders(): HeadersInit {
-  const token = getToken();
-  return {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
+async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return (await send(method, path, body)).json() as Promise<T>;
 }
 
-export async function apiRegister(email: string, password: string): Promise<{ token: string; email: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Registration failed.');
-  return data;
+function query(params: Record<string, string | number | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') search.set(key, String(value));
+  }
+  return search.size > 0 ? `?${search}` : '';
 }
 
-export async function apiLogin(email: string, password: string): Promise<{ token: string; email: string }> {
-  const res = await fetch(`${API_BASE}/api/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Login failed.');
-  return data;
+export interface Credentials {
+  email: string;
+  password: string;
 }
 
-export async function apiGetTransactions(): Promise<Transaction[]> {
-  const res = await fetch(`${API_BASE}/api/transactions`, { headers: authHeaders() });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to fetch transactions.');
-  return data;
-}
+export const api = {
+  register: (body: Credentials) => json<User>('POST', '/auth/register', body),
+  login: (body: Credentials) => json<User>('POST', '/auth/login', body),
+  logout: () => send('POST', '/auth/logout'),
+  me: () => json<User>('GET', '/auth/me'),
+  changePassword: (body: { currentPassword: string; newPassword: string }) =>
+    send('POST', '/auth/password', body),
+  deleteAccount: (body: { password: string }) => send('DELETE', '/auth/account', body),
 
-export async function apiAddTransaction(tx: {
-  description: string;
-  amount: number;
-  type: string;
-  category: string;
-  date: string;
-}): Promise<Transaction> {
-  const res = await fetch(`${API_BASE}/api/transactions`, {
-    method: 'POST',
-    headers: authHeaders(),
-    body: JSON.stringify(tx),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to add transaction.');
-  return data;
-}
+  transactions: (params: TransactionFilter & { page?: number; pageSize?: number }) =>
+    json<TransactionPage>('GET', `/transactions${query(params)}`),
+  createTransaction: (body: TransactionInput) => json<Transaction>('POST', '/transactions', body),
+  updateTransaction: (id: string, body: TransactionInput) =>
+    json<Transaction>('PUT', `/transactions/${id}`, body),
+  deleteTransaction: (id: string) => send('DELETE', `/transactions/${id}`),
+  exportTransactions: async (params: TransactionFilter) =>
+    (await send('GET', `/transactions/export${query(params)}`)).blob(),
 
-export async function apiDeleteTransaction(id: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/transactions/${id}`, {
-    method: 'DELETE',
-    headers: authHeaders(),
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Failed to delete transaction.');
-}
+  summary: (month: string) => json<Summary>('GET', `/summary${query({ month })}`),
 
-export async function apiExportCSV(): Promise<Blob> {
-  const res = await fetch(`${API_BASE}/api/transactions/export`, { headers: authHeaders() });
-  if (!res.ok) throw new Error('Failed to export transactions.');
-  return res.blob();
-}
+  budgets: () => json<Budget[]>('GET', '/budgets'),
+  setBudget: (category: ExpenseCategory, limitCents: number) =>
+    json<Budget>('PUT', `/budgets/${category}`, { limitCents }),
+  removeBudget: (category: ExpenseCategory) => send('DELETE', `/budgets/${category}`),
+};

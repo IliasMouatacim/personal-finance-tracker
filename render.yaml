@@ -2,15 +2,11 @@ services:
   - type: web
     name: finance-tracker-api
     runtime: node
-    buildCommand: npm install --include=dev && npm run build:server
+    buildCommand: npm ci --include=dev && npm run build:server
     startCommand: npm run start:server
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
       - key: MONGODB_URI
-        sync: false   # Set this in the Render dashboard (MongoDB Atlas connection string)
-      - key: JWT_SECRET
-        generateValue: true  # Render auto-generates a secure random value
-      - key: CORS_ORIGIN
-        sync: false   # Set this to your Vercel URL e.g. https://your-app.vercel.app
+        sync: false # Set this in the Render dashboard (MongoDB Atlas connection string)

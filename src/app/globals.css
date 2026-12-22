@@ -1,65 +1,90 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 
-@custom-variant dark (&:is(.dark *));
-
+/* Green-bar accounting paper: white sheets, pale green bands, deep green ink. */
 @theme {
-  --font-sans: "Inter", "Roboto", sans-serif;
-  --font-mono: "Fira Code", monospace;
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
 
-  --color-background-start: var(--bg-start);
-  --color-background-end: var(--bg-end);
-  --color-foreground: var(--fg);
-  
-  --color-primary-50: #eff6ff;
-  --color-primary-500: #3b82f6;
-  --color-primary-600: #2563eb;
-  --color-primary-700: #1d4ed8;
-
-  --color-glass-bg: var(--glass-bg);
-  --color-glass-border: var(--glass-border);
-
-  --animate-fade-in-up: fade-in-up 0.6s ease-out forwards;
+  --color-*: initial;
+  --color-ground: light-dark(#eef4f0, #0b1613);
+  --color-sheet: light-dark(#ffffff, #12211c);
+  --color-band: light-dark(#ddece4, #1a3028);
+  --color-line: light-dark(#c9d9d0, #2c443b);
+  --color-control: light-dark(#75897f, #6d877c);
+  --color-ink: light-dark(#12302a, #e6f1eb);
+  --color-ink-soft: light-dark(#4a6259, #a3bab0);
+  --color-in: light-dark(#006f4c, #2fa37f);
+  --color-in-strong: light-dark(#00573b, #4dbd99);
+  --color-in-text: light-dark(#006f4c, #5cc7a4);
+  --color-on-in: light-dark(#ffffff, #06140f);
+  --color-out: light-dark(#e8743a, #e0713c);
+  --color-over: light-dark(#ad2318, #ff9384);
+  --color-over-band: light-dark(#fbeae7, #3a1c18);
 }
 
 :root {
-  --bg-start: #f3f4f6;
-  --bg-end: #e0e7ff;
-  --fg: #111827;
-  --glass-bg: rgba(255, 255, 255, 0.7);
-  --glass-border: rgba(255, 255, 255, 0.4);
+  color-scheme: light dark;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
-.dark {
-  --bg-start: #0f172a;
-  --bg-end: #1e1b4b;
-  --fg: #f8fafc;
-  --glass-bg: rgba(30, 41, 59, 0.7);
-  --glass-border: rgba(255, 255, 255, 0.1);
-}
-
-@layer utilities {
-  .glass-panel {
-    @apply bg-[var(--color-glass-bg)] backdrop-blur-xl border border-[var(--color-glass-border)] shadow-[0_8px_32px_0_rgba(31,38,135,0.07)] rounded-2xl;
+@layer base {
+  body {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+  h1,
+  h2 {
+    font-stretch: 112%;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-in);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(6 20 15 / 0.55);
   }
 }
 
-@keyframes fade-in-up {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+@utility figure {
+  font-stretch: 125%;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+
+@utility link {
+  color: var(--color-in-text);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  &:hover {
+    text-decoration-thickness: 2px;
   }
 }
 
-body {
-  font-family: var(--font-sans);
-  background: linear-gradient(135deg, var(--color-background-start), var(--color-background-end));
-  background-attachment: fixed;
-  color: var(--color-foreground);
-  min-height: 100vh;
-  margin: 0;
-  -webkit-font-smoothing: antialiased;
+/* The feed holes down the edges of continuous-form paper. */
+@utility sprockets {
+  background-image: radial-gradient(circle at center, var(--color-ground) 4.5px, transparent 5px);
+  background-size: 100% 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

@@ -1,32 +1,43 @@
 'use client';
 
-import * as React from 'react';
-import { useTheme } from 'next-themes';
 import { Moon, Sun } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
+import { IconButton } from './Button';
+
+const DARK = '(prefers-color-scheme: dark)';
+
+function isDark(): boolean {
+  const chosen = document.documentElement.dataset.theme;
+  return chosen ? chosen === 'dark' : window.matchMedia(DARK).matches;
+}
+
+function subscribe(onChange: () => void) {
+  const media = window.matchMedia(DARK);
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  media.addEventListener('change', onChange);
+  return () => {
+    observer.disconnect();
+    media.removeEventListener('change', onChange);
+  };
+}
 
 export function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = React.useState(false);
+  const dark = useSyncExternalStore(subscribe, isDark, () => false);
 
-  React.useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  if (!mounted) {
-    return <div className="w-10 h-10" />; // placeholder
-  }
+  const toggle = () => {
+    const theme = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('theme', theme);
+    } catch {
+      // Storage is blocked: the choice lasts until the page is closed.
+    }
+  };
 
   return (
-    <button
-      onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-      className="p-2 rounded-full glass-panel hover:bg-white/20 dark:hover:bg-slate-800/50 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 flex items-center justify-center"
-      aria-label="Toggle Dark Mode"
-    >
-      {theme === 'dark' ? (
-        <Sun className="h-5 w-5 text-yellow-400" />
-      ) : (
-        <Moon className="h-5 w-5 text-indigo-600" />
-      )}
-    </button>
+    <IconButton label={dark ? 'Use light theme' : 'Use dark theme'} onClick={toggle}>
+      {dark ? <Sun aria-hidden className="size-5" /> : <Moon aria-hidden className="size-5" />}
+    </IconButton>
   );
 }

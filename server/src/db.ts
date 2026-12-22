@@ -1,32 +1,64 @@
-import { MongoClient } from 'mongodb';
+import type { Collection, Db, ObjectId } from 'mongodb';
+import type { ExpenseCategory, TransactionType } from '../../shared/categories';
 
-let client: MongoClient;
-let isConnected = false;
-
-async function connectDB() {
-  if (isConnected) return client.db("finance-tracker");
-
-  try {
-    let uri = process.env.MONGODB_URI;
-
-    if (!uri) {
-      console.log("No MONGODB_URI found, starting in-memory mongodb-memory-server...");
-      // Dynamically import to avoid requiring it in production if not needed
-      const { MongoMemoryServer } = await import('mongodb-memory-server');
-      const mongod = await MongoMemoryServer.create();
-      uri = mongod.getUri();
-      console.log(`Started in-memory MongoDB at ${uri}`);
-    }
-
-    client = new MongoClient(uri);
-    await client.connect();
-    isConnected = true;
-    console.log("Connected to MongoDB");
-    return client.db("finance-tracker");
-  } catch (error) {
-    console.error("Error connecting to MongoDB", error);
-    process.exit(1);
-  }
+export interface UserDoc {
+  email: string;
+  /** bcrypt hash. */
+  password: string;
+  createdAt?: Date;
 }
 
-export default connectDB;
+export interface SessionDoc {
+  /** SHA-256 of the cookie token, so a leaked database cannot be used to sign in. */
+  _id: string;
+  userId: string;
+  createdAt: Date;
+  expiresAt: Date;
+}
+
+export interface TransactionDoc {
+  userId: string;
+  description: string;
+  amountCents: number;
+  type: TransactionType;
+  category: string;
+  /** Midnight UTC of the calendar day. */
+  date: Date;
+  createdAt: Date;
+  updatedAt?: Date;
+}
+
+export interface BudgetDoc {
+  userId: string;
+  category: ExpenseCategory;
+  limitCents: number;
+  updatedAt: Date;
+}
+
+export interface Collections {
+  users: Collection<UserDoc>;
+  sessions: Collection<SessionDoc>;
+  transactions: Collection<TransactionDoc>;
+  budgets: Collection<BudgetDoc>;
+}
+
+export type WithObjectId<T> = T & { _id: ObjectId };
+
+export function getCollections(db: Db): Collections {
+  return {
+    users: db.collection('users'),
+    sessions: db.collection('sessions'),
+    transactions: db.collection('transactions'),
+    budgets: db.collection('budgets'),
+  };
+}
+
+export async function ensureIndexes(c: Collections): Promise<void> {
+  await Promise.all([
+    c.users.createIndex({ email: 1 }, { unique: true }),
+    c.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    c.sessions.createIndex({ userId: 1 }),
+    c.transactions.createIndex({ userId: 1, date: -1, _id: -1 }),
+    c.budgets.createIndex({ userId: 1, category: 1 }, { unique: true }),
+  ]);
+}

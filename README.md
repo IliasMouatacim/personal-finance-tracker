@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Finance Tracker
 
-## Getting Started
+Record what comes in and what goes out, set monthly budgets, and see where each month went.
 
-First, run the development server:
+- **Overview** of any month: what's left, spending by category, and a six-month comparison
+- **Entries** you can add, edit, delete, filter, search and download as CSV
+- **Budgets** per category, with a warning before and after the limit
+- **Account** controls: change the password, sign out other devices, delete everything
+
+## Run it
+
+You need Node.js 22.12 or newer.
+
+```bash
+npm install
+```
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000> and sign in as `demo@example.com` with the password `demo-password`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+No database is needed: the first run downloads MongoDB and starts a temporary one. **Its contents
+are lost whenever the API restarts**, including when you edit server code. To keep data, copy
+`server/.env.example` to `server/.env` and set `MONGODB_URI`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## How it fits together
 
-## Learn More
+```
+browser ── Next.js (Vercel) ── /api/* ──> Express (Render) ── MongoDB (Atlas)
+```
 
-To learn more about Next.js, take a look at the following resources:
+| Path      | What it holds                                                                   |
+| --------- | ------------------------------------------------------------------------------- |
+| `src/`    | The web app: Next.js, React, Tailwind CSS, TanStack Query                       |
+| `server/` | The API: `routes` parse requests, `services` hold the rules and talk to MongoDB |
+| `shared/` | Used by both: request schemas, response types, money, dates and categories      |
+| `e2e/`    | Browser tests                                                                   |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Decisions worth knowing before you change something:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Money is a whole number of cents** everywhere. Only `shared/money.ts` turns it into dollars.
+- **An entry has a calendar day, not a time.** Days travel as `YYYY-MM-DD`, so time zones can't
+  move an entry into another month.
+- **The browser only talks to the web app's own address,** which forwards `/api/*`. The session
+  cookie is therefore first-party, and the API needs no CORS.
+- **Sessions live in the database.** Signing out or changing the password ends them immediately.
 
-## Deploy on Vercel
+See [docs/api.md](docs/api.md) for the endpoints and [docs/operations.md](docs/operations.md) for
+deployment, security and upgrading from 0.1.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Check your changes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Command                 | What it does                                                      |
+| ----------------------- | ----------------------------------------------------------------- |
+| `npm run lint`          | ESLint, with no warnings allowed                                  |
+| `npm run typecheck`     | TypeScript for the web app, the API and the tests                 |
+| `npm run format`        | Prettier                                                          |
+| `npm test`              | API and unit tests against a real MongoDB                         |
+| `npm run test:coverage` | The same, with coverage thresholds                                |
+| `npm run test:e2e`      | Builds the app and tests it in Chromium, including WCAG AA checks |
+
+The browser tests need `npx playwright install chromium` once. CI runs everything on each pull
+request.
