@@ -21,14 +21,12 @@ export function useApp(overrides: Partial<Config> = {}) {
     db,
     log,
     config: {
-      port: 0,
       mongoUri,
       mongoDb: db.databaseName,
       logLevel: 'silent',
       trustProxy: 1,
       sessionTtlMs: 60_000,
       secureCookies: false,
-      rateLimits: false,
       ...overrides,
     },
   });

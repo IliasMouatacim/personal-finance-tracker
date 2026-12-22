@@ -35,11 +35,26 @@ export interface BudgetDoc {
   updatedAt: Date;
 }
 
+/** Records which one-time data upgrades have finished. */
+export interface MigrationDoc {
+  _id: string;
+  finishedAt: Date;
+}
+
+/** Recent tries at something limited, such as signing in. */
+export interface AttemptDoc {
+  _id: string;
+  count: number;
+  expiresAt: Date;
+}
+
 export interface Collections {
   users: Collection<UserDoc>;
   sessions: Collection<SessionDoc>;
   transactions: Collection<TransactionDoc>;
   budgets: Collection<BudgetDoc>;
+  attempts: Collection<AttemptDoc>;
+  migrations: Collection<MigrationDoc>;
 }
 
 export type WithObjectId<T> = T & { _id: ObjectId };
@@ -50,6 +65,8 @@ export function getCollections(db: Db): Collections {
     sessions: db.collection('sessions'),
     transactions: db.collection('transactions'),
     budgets: db.collection('budgets'),
+    attempts: db.collection('attempts'),
+    migrations: db.collection('migrations'),
   };
 }
 
@@ -58,6 +75,7 @@ export async function ensureIndexes(c: Collections): Promise<void> {
     c.users.createIndex({ email: 1 }, { unique: true }),
     c.sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     c.sessions.createIndex({ userId: 1 }),
+    c.attempts.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     c.transactions.createIndex({ userId: 1, date: -1, _id: -1 }),
     c.budgets.createIndex({ userId: 1, category: 1 }, { unique: true }),
   ]);

@@ -2,11 +2,16 @@ import { MongoServerError } from 'mongodb';
 import type { Collections } from './db';
 import type { Logger } from './logger';
 
+const UPGRADE = 'from-0.1';
+
 /**
- * Upgrades data written by version 0.1. Every step only touches records that
- * still need it, so running this on each start is safe, and it removes nothing.
+ * Upgrades data written by version 0.1, once. Every step only touches records
+ * that still need it, so two instances starting together, or a retry after a
+ * failure, do no harm. It removes nothing.
  */
 export async function migrate(c: Collections, log: Logger): Promise<void> {
+  if (await c.migrations.findOne({ _id: UPGRADE })) return;
+
   // 0.1 stored `amount` as floating-point dollars. The old field is kept.
   const amounts = await c.transactions.updateMany(
     { amountCents: { $exists: false }, amount: { $type: 'number' } } as object,
@@ -26,4 +31,10 @@ export async function migrate(c: Collections, log: Logger): Promise<void> {
       log.warn({ userId: user._id.toString() }, 'kept mixed-case email: lowercase form is taken');
     }
   }
+
+  await c.migrations.updateOne(
+    { _id: UPGRADE },
+    { $set: { finishedAt: new Date() } },
+    { upsert: true },
+  );
 }

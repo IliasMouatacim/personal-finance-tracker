@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express';
+import { Router } from 'express';
 import {
   changePasswordSchema,
   deleteAccountSchema,
@@ -6,9 +6,10 @@ import {
   registerSchema,
 } from '../../../shared/schemas';
 import { HttpError } from '../errors';
-import type { RateLimits } from '../middleware/rateLimit';
+import { addressOf } from '../middleware/rateLimit';
 import type { AuthedResponse, requireSession, SessionCookie } from '../middleware/session';
 import { parse } from '../middleware/validate';
+import type { AttemptLimiter } from '../services/attempts';
 import type { SessionService } from '../services/sessions';
 import { toUser, type UserService } from '../services/users';
 
@@ -17,21 +18,24 @@ export function authRoutes(deps: {
   sessions: SessionService;
   cookie: SessionCookie;
   auth: ReturnType<typeof requireSession>;
-  limits: RateLimits;
+  attempts: AttemptLimiter;
 }) {
-  const { users, sessions, cookie, auth, limits } = deps;
+  const { users, sessions, cookie, auth, attempts } = deps;
   const router = Router();
 
-  router.post('/register', limits.register, async (req, res) => {
+  router.post('/register', async (req, res) => {
     const { email, password } = parse(registerSchema, req.body);
+    await attempts.register(addressOf(req));
     const user = await users.register(email, password);
     cookie.set(res, await sessions.create(user._id.toString()));
     res.status(201).json(toUser(user));
   });
 
-  router.post('/login', limits.login, async (req: Request, res: Response) => {
+  router.post('/login', async (req, res) => {
     const { email, password } = parse(loginSchema, req.body);
-    const user = await users.authenticate(email, password);
+    const user = await attempts.login(addressOf(req), email, () =>
+      users.authenticate(email, password),
+    );
     cookie.set(res, await sessions.create(user._id.toString()));
     res.json(toUser(user));
   });
@@ -43,23 +47,26 @@ export function authRoutes(deps: {
     res.status(204).end();
   });
 
-  router.get('/me', auth, limits.user, async (_req, res: AuthedResponse) => {
+  router.get('/me', auth, async (_req, res: AuthedResponse) => {
     const user = await users.findById(res.locals.userId);
     if (!user) throw new HttpError(401, 'unauthenticated', 'Sign in to continue.');
     res.json(toUser(user));
   });
 
-  router.post('/password', auth, limits.passwordCheck, async (req, res: AuthedResponse) => {
+  router.post('/password', auth, async (req, res: AuthedResponse) => {
     const { currentPassword, newPassword } = parse(changePasswordSchema, req.body);
     const { userId, sessionId } = res.locals;
-    await users.changePassword(userId, currentPassword, newPassword);
+    await attempts.passwordCheck(userId, () =>
+      users.changePassword(userId, currentPassword, newPassword),
+    );
     await sessions.revokeAll(userId, sessionId);
     res.status(204).end();
   });
 
-  router.delete('/account', auth, limits.passwordCheck, async (req, res: AuthedResponse) => {
+  router.delete('/account', auth, async (req, res: AuthedResponse) => {
     const { password } = parse(deleteAccountSchema, req.body);
-    await users.deleteAccount(res.locals.userId, password);
+    const { userId } = res.locals;
+    await attempts.passwordCheck(userId, () => users.deleteAccount(userId, password));
     cookie.clear(res);
     res.status(204).end();
   });

@@ -197,18 +197,29 @@ describe('request protection', () => {
   });
 });
 
-describe('rate limits', () => {
-  const { visitor, signUp } = useApp({ rateLimits: true });
+describe('attempt limits', () => {
+  const { visitor, signUp, collections } = useApp();
 
-  it('slows password guessing on one account without counting successes', async () => {
+  it('slows password guessing on one account, even in parallel, and spares everyone else', async () => {
     const { email } = await signUp();
-    const login = (password: string) =>
-      visitor().post('/api/v1/auth/login').send({ email, password });
+    const login = (password: string, as = email) =>
+      visitor().post('/api/v1/auth/login').send({ email: as, password });
 
-    await login(PASSWORD).expect(200);
-    for (let i = 0; i < 10; i++) await login('').expect(400);
-    const blocked = await login(PASSWORD).expect(429);
+    // Successful sign-ins are not held against anyone.
+    for (let i = 0; i < 11; i++) await login(PASSWORD).expect(200);
+
+    const guesses = await Promise.all(Array.from({ length: 12 }, () => login('a wrong guess')));
+    expect(guesses.filter((r) => r.status === 401)).toHaveLength(10);
+    expect(guesses.filter((r) => r.status === 429)).toHaveLength(2);
+    const blocked = await login(PASSWORD, email.toUpperCase()).expect(429);
     expect(blocked.body.error.code).toBe('rate_limited');
-    await signUp();
+
+    const other = await signUp();
+    await login(PASSWORD, other.email).expect(200);
+    expect(JSON.stringify(await collections.attempts.find().toArray())).not.toContain(email);
+
+    // Once the window has passed, the count starts again.
+    await collections.attempts.updateMany({}, { $set: { expiresAt: new Date(Date.now() - 1) } });
+    await login(PASSWORD).expect(200);
   });
 });

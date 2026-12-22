@@ -1,20 +1,21 @@
 import { z } from 'zod';
 
+export const DEFAULT_DATABASE = 'finance-tracker';
+
 const envSchema = z.object({
   // Defaults to the strict mode, so a host that forgets to set it still gets Secure cookies.
   NODE_ENV: z.enum(['development', 'test', 'production']).default('production'),
-  PORT: z.coerce.number().int().min(0).max(65535).default(3001),
   MONGODB_URI: z
     .string('MONGODB_URI is required.')
     .regex(/^mongodb(\+srv)?:\/\//, 'MONGODB_URI must start with mongodb:// or mongodb+srv://.'),
-  MONGODB_DB: z.string().min(1).default('finance-tracker'),
+  MONGODB_DB: z.string().min(1).optional(),
+  VERCEL_ENV: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).default(1),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
 });
 
 export interface Config {
-  port: number;
   mongoUri: string;
   mongoDb: string;
   logLevel: string;
@@ -22,7 +23,6 @@ export interface Config {
   trustProxy: number;
   sessionTtlMs: number;
   secureCookies: boolean;
-  rateLimits: boolean;
 }
 
 export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -33,13 +33,14 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   }
   const e = parsed.data;
   return {
-    port: e.PORT,
     mongoUri: e.MONGODB_URI,
-    mongoDb: e.MONGODB_DB,
+    // Previews get the production connection string, so they must use another database.
+    mongoDb:
+      e.MONGODB_DB ??
+      (e.VERCEL_ENV === 'preview' ? `${DEFAULT_DATABASE}-preview` : DEFAULT_DATABASE),
     logLevel: e.LOG_LEVEL,
     trustProxy: e.TRUST_PROXY,
     sessionTtlMs: e.SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
     secureCookies: e.NODE_ENV === 'production',
-    rateLimits: true,
   };
 }

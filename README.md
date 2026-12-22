@@ -22,13 +22,13 @@ npm run dev
 Open <http://localhost:3000> and sign in as `demo@example.com` with the password `demo-password`.
 
 No database is needed: the first run downloads MongoDB and starts a temporary one. **Its contents
-are lost whenever the API restarts**, including when you edit server code. To keep data, copy
-`server/.env.example` to `server/.env` and set `MONGODB_URI`.
+are lost when you stop the command.** To keep data, copy `.env.example` to `.env.local` and set
+`MONGODB_URI`.
 
 ## How it fits together
 
 ```
-browser ── Next.js (Vercel) ── /api/* ──> Express (Render) ── MongoDB (Atlas)
+browser ── Next.js on Vercel ── /api/* ──> Express, in the same deployment ── MongoDB Atlas
 ```
 
 | Path      | What it holds                                                                   |
@@ -43,8 +43,8 @@ Decisions worth knowing before you change something:
 - **Money is a whole number of cents** everywhere. Only `shared/money.ts` turns it into dollars.
 - **An entry has a calendar day, not a time.** Days travel as `YYYY-MM-DD`, so time zones can't
   move an entry into another month.
-- **The browser only talks to the web app's own address,** which forwards `/api/*`. The session
-  cookie is therefore first-party, and the API needs no CORS.
+- **The web app and the API are one deployment.** `src/pages/api/[...path].ts` hands every `/api`
+  request to the Express app, so the session cookie is first-party and there is no CORS to configure.
 - **Sessions live in the database.** Signing out or changing the password ends them immediately.
 
 See [docs/api.md](docs/api.md) for the endpoints and [docs/operations.md](docs/operations.md) for

@@ -37,10 +37,6 @@ yarn-error.log*
 
 # keep example env files
 !.env*.example
-!server/.env.example
-
-# compiled server output
-server/dist/
 
 # vercel
 .vercel

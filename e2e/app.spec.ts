@@ -35,7 +35,9 @@ test('a session that ended elsewhere leads back to sign-in, without a loop', asy
 }) => {
   await signUp(page);
   await context.clearCookies();
-  await context.addCookies([{ name: 'session', value: 'stale', url: page.url() }]);
+  await context.addCookies([
+    { name: '__Host-session', value: 'stale', domain: 'localhost', path: '/', secure: true },
+  ]);
   await page.goto('/dashboard');
   await expect(page).toHaveURL('/login?next=%2Fdashboard');
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();

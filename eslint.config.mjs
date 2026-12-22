@@ -13,7 +13,6 @@ export default defineConfig([
   },
   globalIgnores([
     '.next/**',
-    'server/dist/**',
     'coverage/**',
     'playwright-report/**',
     'test-results/**',

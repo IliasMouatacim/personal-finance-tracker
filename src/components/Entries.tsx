@@ -36,7 +36,7 @@ type FilterKey = keyof TransactionFilter;
  */
 function useFilters() {
   const params = useSearchParams();
-  const get = (key: string) => params.get(key) || undefined;
+  const get = (key: string) => params?.get(key) || undefined;
 
   const filter: TransactionFilter = {
     month: /^\d{4}-\d{2}$/.test(get('month') ?? '') ? get('month') : undefined,

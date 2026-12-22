@@ -2,7 +2,6 @@ import { MongoClient } from 'mongodb';
 import type { ExpenseCategory } from '../../shared/categories';
 import { addMonths, monthOf, todayLocal } from '../../shared/dates';
 import type { TransactionInput } from '../../shared/schemas';
-import type { Config } from './config';
 import { getCollections } from './db';
 import { createBudgetService } from './services/budgets';
 import { createTransactionService } from './services/transactions';
@@ -40,10 +39,10 @@ const BUDGETS: [ExpenseCategory, number][] = [
 ];
 
 /** Development only: six months of believable entries, up to today. */
-export async function seedDemo(config: Config) {
-  const client = new MongoClient(config.mongoUri);
+export async function seedDemo(mongoUri: string, database: string) {
+  const client = new MongoClient(mongoUri);
   try {
-    const collections = getCollections(client.db(config.mongoDb));
+    const collections = getCollections(client.db(database));
     const userId = (
       await createUserService(collections).register(DEMO.email, DEMO.password)
     )._id.toString();

@@ -10,12 +10,13 @@ import { notFound } from './errors';
 import type { Logger } from './logger';
 import { requireAppHeader } from './middleware/csrf';
 import { errorHandler } from './middleware/errorHandler';
-import { createRateLimits } from './middleware/rateLimit';
+import { limitRequests } from './middleware/rateLimit';
 import { createSessionCookie, requireSession, type AuthedResponse } from './middleware/session';
 import { parse } from './middleware/validate';
 import { authRoutes } from './routes/auth';
 import { budgetRoutes } from './routes/budgets';
 import { transactionRoutes } from './routes/transactions';
+import { createAttemptLimiter } from './services/attempts';
 import { createBudgetService } from './services/budgets';
 import { createSessionService } from './services/sessions';
 import { createTransactionService } from './services/transactions';
@@ -28,7 +29,7 @@ export function createApp({ db, config, log }: { db: Db; config: Config; log: Lo
   const transactions = createTransactionService(collections);
   const cookie = createSessionCookie(config);
   const auth = requireSession(cookie, sessions);
-  const limits = createRateLimits(config);
+  const attempts = createAttemptLimiter(collections);
 
   const app = express();
   app.set('trust proxy', config.trustProxy);
@@ -80,9 +81,9 @@ export function createApp({ db, config, log }: { db: Db; config: Config; log: Lo
   api.use(express.json({ limit: '16kb' }));
   api.use(
     '/auth',
-    authRoutes({ users: createUserService(collections), sessions, cookie, auth, limits }),
+    authRoutes({ users: createUserService(collections), sessions, cookie, auth, attempts }),
   );
-  api.use(auth, limits.user);
+  api.use(auth, limitRequests());
   api.use('/transactions', transactionRoutes(transactions));
   api.use('/budgets', budgetRoutes(createBudgetService(collections)));
   api.get('/summary', async (req, res: AuthedResponse) => {

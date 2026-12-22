@@ -20,6 +20,17 @@ describe('configuration', () => {
   });
 });
 
+describe('the database a deployment uses', () => {
+  const databaseFor = (env: Record<string, string>) =>
+    loadConfig({ MONGODB_URI: 'mongodb://localhost/x', ...env }).mongoDb;
+
+  it('keeps previews away from production data', () => {
+    expect(databaseFor({ VERCEL_ENV: 'production' })).toBe('finance-tracker');
+    expect(databaseFor({ VERCEL_ENV: 'preview' })).toBe('finance-tracker-preview');
+    expect(databaseFor({ VERCEL_ENV: 'preview', MONGODB_DB: 'chosen' })).toBe('chosen');
+  });
+});
+
 describe('upgrading data from version 0.1', () => {
   const { visitor, collections } = useApp();
 

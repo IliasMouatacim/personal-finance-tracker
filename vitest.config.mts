@@ -8,7 +8,7 @@ export default defineConfig({
     hookTimeout: 30_000,
     coverage: {
       include: ['shared/**/*.ts', 'server/src/**/*.ts'],
-      exclude: ['**/*.test.ts', 'shared/types.ts', 'server/src/server.ts', 'server/src/seed.ts'],
+      exclude: ['**/*.test.ts', 'shared/types.ts', 'server/src/runtime.ts', 'server/src/seed.ts'],
       thresholds: { lines: 90, functions: 90, branches: 80, statements: 90 },
     },
   },

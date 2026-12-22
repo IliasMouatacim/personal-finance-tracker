@@ -2,24 +2,26 @@
 
 ## Deploy
 
-**API on Render.** `render.yaml` describes the service. Set `MONGODB_URI` in the dashboard. The
-server refuses to start without it. The other settings are in `server/.env.example`. TypeScript and
-two type packages are regular dependencies so that the API also builds on hosts that skip
-development ones.
+The web app and the API are one Vercel project. The only setting it needs is `MONGODB_URI`, which the
+MongoDB Atlas integration adds by itself. The rest are listed in `.env.example`.
 
-**Web app on Vercel.** Import the repository and set `API_URL` to the API's address, such as
-`https://finance-tracker-api.onrender.com`. It is read at build time, so redeploy after changing it.
+The API connects on the first request after a deployment. If it can't, requests answer 503, the
+reason is in the function's logs, and the next request tries again. `GET /api/ready` is the check to
+point a monitor at.
+
+**Previews use their own database**, `finance-tracker-preview`, on the same cluster. They never read
+or change production data.
 
 ## Upgrading from 0.1
 
-Deploy the API and the web app together: each needs the other's new version.
-
-1. **Back up the database.** On its first start the new API adds an `amountCents` field to every
-   entry and lowercases account emails. It deletes nothing and is safe to run again.
-2. On Render, make sure `MONGODB_URI` is set: 0.1 silently used a temporary database without it.
-   Remove `JWT_SECRET` and `CORS_ORIGIN`, which are no longer used.
-3. On Vercel, `NEXT_PUBLIC_API_URL` still works. `API_URL` is the new name.
-4. Everyone has to sign in again. Existing passwords keep working; the 10-character minimum applies
+1. **Back up the database.** On its first request the new version adds an `amountCents` field to every
+   entry and lowercases account emails. It deletes nothing and does this once.
+2. If the 0.1 API still runs somewhere, such as Render, stop it first. Entries it saves after the
+   upgrade would lack `amountCents`.
+3. If that API used another database than the one in Vercel's `MONGODB_URI`, move the data or change
+   the setting. Accounts and entries live only in the database.
+4. Remove `JWT_SECRET`, `CORS_ORIGIN` and `NEXT_PUBLIC_API_URL`, which are no longer used.
+5. Everyone has to sign in again. Existing passwords keep working; the 10-character minimum applies
    only to new ones.
 
 Going back to 0.1 is possible, but entries created with the new version have no `amount` field and
@@ -39,18 +41,16 @@ Going back to 0.1 is possible, but entries created with the new version have no 
 
 ### Client addresses
 
-Per-address limits need the visitor's real address. `TRUST_PROXY` is the number of proxies whose
-`X-Forwarded-For` entry the API believes. With the default of 1 behind both Vercel and Render, the
-API may see Vercel's address instead of the visitor's, and visitors would share the per-address
-limits. The per-account limit is not affected.
-
-Setting it too high is worse: anyone could then invent an address. Raise it only after confirming
-the length of the forwarded chain on your deployment.
+Per-address limits need the visitor's real address, which arrives in `X-Forwarded-For`. `TRUST_PROXY`
+says how many proxies in front of the app may be believed. The default of 1 fits Vercel. With another
+proxy in front of Vercel, raise it by one; set too high, anyone could invent an address.
 
 ### Known limits
 
-- Rate-limit counters are kept in memory. Before running more than one API instance, give
-  `express-rate-limit` a shared store.
+- The limits on sign-in, registration and password checks are shared by all instances. The general
+  limit of 300 requests a minute per person is counted by each instance.
+- Someone who keeps guessing at an account can keep its owner from signing in for as long as they go
+  on. Sessions that are already open keep working.
 - There is no password reset or email verification, because there is no email service.
 - Amounts are in US dollars only.
 

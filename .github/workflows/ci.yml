@@ -33,7 +33,6 @@ jobs:
       - run: npm run test:coverage
         env:
           TEST_MONGODB_URI: mongodb://localhost:27017
-      - run: npm run build:server
       - run: npm audit --omit=dev --audit-level=high
 
   e2e:
